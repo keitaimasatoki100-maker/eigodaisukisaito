@@ -212,6 +212,14 @@ Check your Browserslist config to be sure that your targets are set up correctly
                 </div>
             </div>
 
+            <!-- Badge Collection & Best Record -->
+            <div class="w-full bg-white/70 border-3 border-popDarkBlue rounded-2xl p-3 shadow-sm">
+                <div class="text-xs md:text-sm font-bold text-popDarkBlue text-center"><span class="mr-1">🏅</span> バッジ コレクション</div>
+                <div id="badge-shelf" class="flex flex-wrap justify-center gap-2 md:gap-3 mt-2"></div>
+                <p id="badge-next" class="text-[11px] md:text-xs font-bold text-gray-500 mt-2 text-center"></p>
+                <p id="best-record-display" class="text-xs md:text-sm font-bold text-popBlue mt-1.5 text-center"></p>
+            </div>
+
             <div class="w-full flex flex-col gap-5">
                 <!-- Mode Select -->
                 <div>
@@ -254,6 +262,14 @@ Check your Browserslist config to be sure that your targets are set up correctly
                     <div id="mode-grid-container" class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 bg-sky-100/70 p-2.5 rounded-2xl border-2 border-popDarkBlue">
                         <!-- Dynamically generated with unlocked modes sorted to the top -->
                     </div>
+                </div>
+
+                <!-- Weak Practice -->
+                <div>
+                    <button id="weak-practice-btn" onclick="startWeakPractice()" class="w-full py-3 rounded-2xl font-bold text-sm md:text-base bg-emerald-100 hover:bg-emerald-200 border-3 border-popDarkBlue text-popDarkBlue card-shadow btn-push flex items-center justify-center gap-2">
+                        <span>🌱</span> もうすこし れんしゅう（<span id="weak-count">0</span>こ）
+                    </button>
+                    <p class="text-[11px] md:text-xs font-bold text-gray-500 mt-1.5 text-center">まちがえた もんだいを あつめて れんしゅう できるよ</p>
                 </div>
             </div>
 
@@ -399,6 +415,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
             <div id="game-over-emoji" class="text-6xl md:text-7xl mb-3">⏰</div>
             <h2 id="game-over-title" class="text-3xl md:text-4xl font-black text-popDarkBlue mb-2">タイムアップ！</h2>
             <p id="game-over-sub" class="text-gray-600 font-bold mb-6">じかんになりました！よくがんばったね！</p>
+            <p id="new-record-note" class="hidden text-xl md:text-2xl font-black text-popPink mb-3">✨ しんきろく！</p>
             <div class="bg-sky-50 border-3 border-popDarkBlue rounded-2xl p-4 mb-6 flex justify-around">
                 <div>
                     <p class="text-xs font-bold text-gray-500">いまの てんすう</p>
@@ -409,6 +426,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
                     <p id="final-streak" class="font-alphabet text-3xl font-bold text-popPink">0</p>
                 </div>
             </div>
+            <p id="best-record-line" class="text-xs md:text-sm font-bold text-gray-500 -mt-3 mb-6"></p>
             <button onclick="restartGame()" class="w-full bg-popYellow hover:bg-amber-400 text-popDarkBlue font-bold border-4 border-popDarkBlue rounded-2xl py-3 text-xl card-shadow btn-push">
                 <span class="mr-2">🔄</span> もういちど <ruby>遊<rt>あそ</rt></ruby>ぶ
             </button>
@@ -864,7 +882,8 @@ Check your Browserslist config to be sure that your targets are set up correctly
         let currentTarget = null;
         let gameMode = '4choice'; // '4choice', 'all', 'cards'
         let letterCase = 'upper';
-        let speechRate = 1.0;
+        const savedSettingsOnLoad = loadAppSettings();
+        let speechRate = savedSettingsOnLoad.speechRate === 0.7 ? 0.7 : 1.0;
         let isProcessingChoice = false;
 
         // Sound Settings (persisted)
@@ -875,7 +894,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
         let currentChoiceButtons = [];
 
         // Timer States
-        let timerMode = 180; // 180, 300, 'unlimited'
+        let timerMode = [180, 300, 'unlimited'].includes(savedSettingsOnLoad.timeMode) ? savedSettingsOnLoad.timeMode : 180; // 180, 300, 'unlimited'
         let timerInterval = null;
         let timerPauseCount = 0; // >0 while feedback/confirm pauses the countdown
 
@@ -915,6 +934,75 @@ Check your Browserslist config to be sure that your targets are set up correctly
         let unlockedModes = JSON.parse(localStorage.getItem('alphabet_unlocked_modes') || '["upper", "lower"]');
         if (!Array.isArray(unlockedModes) || unlockedModes.length === 0) {
             unlockedModes = ['upper', 'lower'];
+        }
+
+        // Weak Practice Items (persisted): [{mode, letter}] — things to practise a bit more
+        let weakItems = [];
+        try {
+            const parsedWeak = JSON.parse(localStorage.getItem('alphabet_weak_items') || '[]');
+            if (Array.isArray(parsedWeak)) {
+                weakItems = parsedWeak.filter(e => e && typeof e.mode === 'string' && typeof e.letter === 'string' && e.mode !== 'weak');
+            }
+        } catch (e) { weakItems = []; }
+
+        function saveWeakItems() {
+            localStorage.setItem('alphabet_weak_items', JSON.stringify(weakItems));
+        }
+
+        function addWeakItem(mode, letter) {
+            if (!mode || mode === 'weak' || !letter) return;
+            if (!weakItems.some(e => e.mode === mode && e.letter === letter)) {
+                weakItems.push({ mode, letter });
+                saveWeakItems();
+            }
+            updateWeakPracticeUI();
+        }
+
+        function removeWeakItem(mode, letter) {
+            const beforeLen = weakItems.length;
+            weakItems = weakItems.filter(e => !(e.mode === mode && e.letter === letter));
+            if (weakItems.length !== beforeLen) saveWeakItems();
+            updateWeakPracticeUI();
+        }
+
+        // Best Records (persisted): best score & best streak over all games
+        let bestRecords = { bestScore: 0, bestStreak: 0 };
+        try {
+            const parsedBest = JSON.parse(localStorage.getItem('alphabet_best_records') || '{}');
+            bestRecords = {
+                bestScore: parseInt(parsedBest.bestScore || '0', 10) || 0,
+                bestStreak: parseInt(parsedBest.bestStreak || '0', 10) || 0
+            };
+        } catch (e) { bestRecords = { bestScore: 0, bestStreak: 0 }; }
+        let lastGameWasNewRecord = false;
+
+        function recordBestResults() {
+            lastGameWasNewRecord = false;
+            if (score > bestRecords.bestScore) { bestRecords.bestScore = score; lastGameWasNewRecord = true; }
+            if (maxStreak > bestRecords.bestStreak) { bestRecords.bestStreak = maxStreak; lastGameWasNewRecord = true; }
+            localStorage.setItem('alphabet_best_records', JSON.stringify(bestRecords));
+            updateBestRecordDisplay();
+        }
+
+        function updateGameOverBestUI() {
+            const note = document.getElementById('new-record-note');
+            if (note) note.classList.toggle('hidden', !lastGameWasNewRecord);
+            const line = document.getElementById('best-record-line');
+            if (line) line.innerText = `🏆 さいこうきろく ⭐${bestRecords.bestScore}てん 🔥${bestRecords.bestStreak}れんぞく`;
+        }
+
+        // Badges (derived from total points, so existing users keep what they earned)
+        const BADGE_TIERS = [
+            { points: 100, emoji: '🌟', name: 'ほしバッジ' },
+            { points: 300, emoji: '🌈', name: 'にじバッジ' },
+            { points: 600, emoji: '🚀', name: 'ロケットバッジ' },
+            { points: 1000, emoji: '🏆', name: 'トロフィーバッジ' },
+            { points: 1500, emoji: '👑', name: 'おうかんバッジ' },
+            { points: 2500, emoji: '💎', name: 'ダイヤバッジ' }
+        ];
+
+        function getEarnedBadgeCount() {
+            return BADGE_TIERS.filter(t => totalPoints >= t.points).length;
         }
 
         let audioCtx = null;
@@ -1065,6 +1153,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
             if (btn180) btn180.className = mode === 180 ? 'py-2.5 rounded-xl font-bold text-xs md:text-sm transition-all bg-popPurple text-white border-2 border-popDarkBlue shadow-sm' : 'py-2.5 rounded-xl font-bold text-xs md:text-sm transition-all text-popDarkBlue hover:bg-white/80';
             if (btn300) btn300.className = mode === 300 ? 'py-2.5 rounded-xl font-bold text-xs md:text-sm transition-all bg-popPurple text-white border-2 border-popDarkBlue shadow-sm' : 'py-2.5 rounded-xl font-bold text-xs md:text-sm transition-all text-popDarkBlue hover:bg-white/80';
             if (btnUnlimited) btnUnlimited.className = mode === 'unlimited' ? 'py-2.5 rounded-xl font-bold text-xs md:text-sm transition-all bg-popPurple text-white border-2 border-popDarkBlue shadow-sm' : 'py-2.5 rounded-xl font-bold text-xs md:text-sm transition-all text-popDarkBlue hover:bg-white/80';
+            saveAppSettings();
         }
 
         function startTimer() {
@@ -1105,6 +1194,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
         function triggerTimeUp() {
             isGameOver = true;
             timerPauseCount = 0;
+            recordBestResults();
 
             const overEmoji = document.getElementById('game-over-emoji');
             const overTitle = document.getElementById('game-over-title');
@@ -1118,6 +1208,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
             if (finalScore) finalScore.innerText = score;
             if (finalStreak) finalStreak.innerText = maxStreak;
 
+            updateGameOverBestUI();
             const modal = document.getElementById('game-over-modal');
             if (modal) modal.classList.remove('hidden');
         }
@@ -1136,6 +1227,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
             timerPauseCount = 0;
             if ('speechSynthesis' in window) window.speechSynthesis.cancel();
             isGameOver = true;
+            recordBestResults();
 
             const overEmoji = document.getElementById('game-over-emoji');
             const overTitle = document.getElementById('game-over-title');
@@ -1149,12 +1241,13 @@ Check your Browserslist config to be sure that your targets are set up correctly
             if (finalScore) finalScore.innerText = score;
             if (finalStreak) finalStreak.innerText = maxStreak;
 
+            updateGameOverBestUI();
             const modal = document.getElementById('game-over-modal');
             if (modal) modal.classList.remove('hidden');
         }
 
-        function getCurrentDataset() {
-            switch (letterCase) {
+        function getDatasetForMode(mode) {
+            switch (mode) {
                 case 'upper':
                     return ALPHABET_DATA.map(item => ({ ...item, letter: item.letter.toUpperCase() }));
                 case 'lower':
@@ -1205,8 +1298,36 @@ Check your Browserslist config to be sure that your targets are set up correctly
             }
         }
 
+        function buildWeakDataset() {
+            const items = [];
+            weakItems.forEach(entry => {
+                const ds = getDatasetForMode(entry.mode);
+                const found = ds.find(it => it.letter === entry.letter);
+                if (found) items.push({ ...found, weakOrigin: entry.mode });
+            });
+            return items;
+        }
+
+        function getCurrentDataset() {
+            if (letterCase === 'weak') return buildWeakDataset();
+            return getDatasetForMode(letterCase);
+        }
+
+        function getItemMode(item) {
+            return (item && item.weakOrigin) ? item.weakOrigin : letterCase;
+        }
+
+        function isCategoryItem(item) {
+            return CATEGORY_MODES.includes(getItemMode(item));
+        }
+
         function getNextTarget() {
             const dataset = getCurrentDataset();
+            if (dataset.length === 0) return null;
+            if (letterCase === 'weak') {
+                // Drop copies of items that have already been cleared from the practice list
+                availableTargets = availableTargets.filter(t => dataset.some(d => d.letter === t.letter && d.weakOrigin === t.weakOrigin));
+            }
             if (availableTargets.length === 0) {
                 availableTargets = [...dataset];
                 for (let i = availableTargets.length - 1; i > 0; i--) {
@@ -1225,6 +1346,19 @@ Check your Browserslist config to be sure that your targets are set up correctly
             if (hintBubble) hintBubble.classList.add('hidden');
 
             currentTarget = getNextTarget();
+
+            if (!currentTarget) {
+                // Weak practice finished: every item was answered correctly
+                isGameOver = true;
+                clearInterval(timerInterval);
+                playCorrectSound();
+                showFeedbackModal(true, '🎉 ぜんぶ できたね！', 'もうすこし れんしゅう クリア！');
+                setTimeout(() => {
+                    hideFeedbackModal();
+                    goToStartScreen();
+                }, 1800);
+                return;
+            }
 
             if (gameMode === '4choice') {
                 render4ChoiceMode();
@@ -1288,7 +1422,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
             if (!hintBubble) return;
 
             if (hintEmoji) hintEmoji.innerText = currentTarget.emoji || '💡';
-            if (isCurrentCategoryMode()) {
+            if (isCategoryItem(currentTarget)) {
                 if (hintWord) hintWord.innerHTML = currentTarget.ja || (currentTarget.name || '');
                 if (hintText) hintText.innerText = 'ヒントだよ！ えいごの おとを おもいだしてね';
             } else {
@@ -1308,7 +1442,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
                 entry.btn.classList.add('ring-4', 'ring-yellow-400', 'scale-110', 'animate-pulse');
             }
 
-            const isCategoryMode = isCurrentCategoryMode();
+            const isCategoryMode = isCategoryItem(currentTarget);
             const answerLabel = isCategoryMode ? (currentTarget.name || currentTarget.letter) : `${currentTarget.letter} is for ${currentTarget.word}`;
             const speechMsg = isCategoryMode ? `${currentTarget.name}!` : answerLabel;
 
@@ -1335,27 +1469,48 @@ Check your Browserslist config to be sure that your targets are set up correctly
                 streak += 1;
                 if (streak > maxStreak) maxStreak = streak;
 
+                const badgesBefore = getEarnedBadgeCount();
                 totalPoints += 10; // +10 points per correct answer
 
-                const correctSet = getCorrectSetForMode(letterCase);
-                const prevSize = correctSet.size;
-                correctSet.add(currentTarget.letter);
-                saveCorrectSetForMode(letterCase, correctSet);
-
-                const currentDataset = getCurrentDataset();
                 let isBonusAwarded = false;
 
-                // Check 100% completion bonus (+100pt)
-                if (prevSize < currentDataset.length && correctSet.size >= currentDataset.length) {
-                    totalPoints += 100; // Bonus +100pt
-                    isBonusAwarded = true;
+                if (letterCase === 'weak') {
+                    // Weak practice: a correct answer clears the item from the practice list
+                    removeWeakItem(currentTarget.weakOrigin, currentTarget.letter);
+                } else {
+                    // A correct answer in a normal game also clears the practice list entry
+                    removeWeakItem(letterCase, currentTarget.letter);
+
+                    const correctSet = getCorrectSetForMode(letterCase);
+                    const prevSize = correctSet.size;
+                    correctSet.add(currentTarget.letter);
+                    saveCorrectSetForMode(letterCase, correctSet);
+
+                    const currentDataset = getCurrentDataset();
+
+                    // Check 100% completion bonus (+100pt)
+                    if (prevSize < currentDataset.length && correctSet.size >= currentDataset.length) {
+                        totalPoints += 100; // Bonus +100pt
+                        isBonusAwarded = true;
+                    }
                 }
 
                 localStorage.setItem('alphabet_total_points', totalPoints.toString());
                 updateTotalPointsDisplay();
 
-                updateClearStatusUI();
-                checkRandomUnlock();
+                if (getEarnedBadgeCount() > badgesBefore) {
+                    const newBadge = BADGE_TIERS[getEarnedBadgeCount() - 1];
+                    setTimeout(() => {
+                        showFeedbackModal(true, '🎉 バッジ ゲット！', `${newBadge.emoji} ${newBadge.name} を もらったよ！`);
+                        playCorrectSound();
+                        setTimeout(() => hideFeedbackModal(), 2200);
+                    }, 1100);
+                }
+
+                if (letterCase !== 'weak') {
+                    updateClearStatusUI();
+                    checkRandomUnlock();
+                }
                 updateScoreDisplay();
                 playCorrectSound();
                 triggerConfetti();
@@ -1365,7 +1520,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
                 const hintText = document.getElementById('hint-text');
                 const hintBubble = document.getElementById('hint-bubble');
 
-                const isCategoryMode = isCurrentCategoryMode();
+                const isCategoryMode = isCategoryItem(currentTarget);
                 const speechMsg = isCategoryMode ? `${currentTarget.name}!` : `${currentTarget.letter} is for ${currentTarget.word}`;
 
                 if (hintEmoji) hintEmoji.innerText = currentTarget.emoji;
@@ -1393,6 +1548,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
             } else {
                 // Incorrect Answer: this choice cannot be picked again for this question
                 streak = 0;
+                addWeakItem(getItemMode(currentTarget), currentTarget.letter);
                 updateScoreDisplay();
                 playIncorrectSound();
 
@@ -1425,7 +1581,16 @@ Check your Browserslist config to be sure that your targets are set up correctly
             currentChoiceButtons = [];
 
             const dataset = getCurrentDataset();
-            const distractors = dataset.filter(item => item.letter !== currentTarget.letter);
+            let distractorPool = dataset.filter(item => item.letter !== currentTarget.letter);
+            if (letterCase === 'weak') {
+                // Too few practice items on their own: borrow distractors from the item's own category
+                const originPool = getDatasetForMode(currentTarget.weakOrigin).filter(item => item.letter !== currentTarget.letter);
+                const seenLetters = new Set(distractorPool.map(d => d.letter));
+                originPool.forEach(item => {
+                    if (!seenLetters.has(item.letter)) { distractorPool.push(item); seenLetters.add(item.letter); }
+                });
+            }
+            const distractors = distractorPool;
             for (let i = distractors.length - 1; i > 0; i--) {
                 const j = Math.floor(Math.random() * (i + 1));
                 [distractors[i], distractors[j]] = [distractors[j], distractors[i]];
@@ -1441,14 +1606,14 @@ Check your Browserslist config to be sure that your targets are set up correctly
                 const colorStyle = BUTTON_COLORS[idx % BUTTON_COLORS.length];
                 btn.className = `btn-push card-shadow border-4 border-popDarkBlue rounded-3xl p-4 md:p-6 flex flex-col items-center justify-center min-h-[120px] md:min-h-[150px] transition-all transform hover:scale-105 active:scale-95 ${colorStyle}`;
 
-                if (letterCase === 'color') {
+                if (getItemMode(item) === 'color') {
                     btn.style.backgroundColor = item.hex || '#ffffff';
                     btn.style.color = item.textHex || '#073B4C';
                     btn.innerHTML = `
                         <span class="font-alphabet text-2xl md:text-4xl font-black mb-1">${item.name || item.letter}</span>
                         <span class="text-sm md:text-base font-bold">${item.ja || ''}</span>
                     `;
-                } else if (['animal', 'number', 'day', 'month', 'daily', 'vegfruit', 'dish', 'sports', 'building', 'verb', 'adjective', 'country', 'vehicle', 'stationery', 'subject'].includes(letterCase)) {
+                } else if (CATEGORY_MODES.includes(getItemMode(item))) {
                     btn.innerHTML = `
                         <span class="text-3xl md:text-5xl mb-1">${item.emoji || ''}</span>
                         <span class="font-alphabet text-lg md:text-2xl font-black leading-tight">${item.name || item.letter}</span>
@@ -1478,14 +1643,14 @@ Check your Browserslist config to be sure that your targets are set up correctly
                 const btn = document.createElement('button');
                 btn.className = 'btn-push border-3 border-popDarkBlue rounded-2xl p-2 md:p-3 flex flex-col items-center justify-center bg-white hover:bg-yellow-100 transition-all font-alphabet text-xl md:text-3xl font-black text-popDarkBlue card-shadow';
 
-                if (letterCase === 'color') {
+                if (getItemMode(item) === 'color') {
                     btn.style.backgroundColor = item.hex || '#ffffff';
                     btn.style.color = item.textHex || '#073B4C';
                     btn.innerHTML = `
                         <span class="text-sm md:text-base font-black truncate max-w-full">${item.name || item.letter}</span>
                         <span class="text-[10px] md:text-xs font-bold truncate max-w-full">${item.ja || ''}</span>
                     `;
-                } else if (['animal', 'number', 'day', 'month', 'daily', 'vegfruit', 'dish', 'sports', 'building', 'verb', 'adjective', 'country', 'vehicle', 'stationery', 'subject'].includes(letterCase)) {
+                } else if (CATEGORY_MODES.includes(getItemMode(item))) {
                     btn.innerHTML = `
                         <span class="text-xl md:text-2xl">${item.emoji || ''}</span>
                         <span class="text-xs md:text-sm font-black truncate max-w-full">${item.name || item.letter}</span>
@@ -1525,6 +1690,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
         }
 
         function confirmQuitGame() {
+            recordBestResults();
             document.getElementById('quit-confirm-modal')?.classList.add('hidden');
             resumeGameTimer();
             goToStartScreen();
@@ -1542,6 +1708,10 @@ Check your Browserslist config to be sure that your targets are set up correctly
 
             if (gameMode === 'cards') {
                 setGameMode('4choice');
+            }
+
+            if (letterCase === 'weak') {
+                letterCase = 'upper';
             }
 
             document.getElementById('game-over-modal')?.classList.add('hidden');
@@ -1814,6 +1984,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
             updateCaseButtonsUI();
             updateModeButtonsUI();
             updateUnlockProgressUI();
+            updateWeakPracticeUI();
         }
 
         function setSpeechRate(rate) {
@@ -1823,6 +1994,7 @@ Check your Browserslist config to be sure that your targets are set up correctly
 
             if (slowBtn) slowBtn.className = rate === 0.7 ? 'px-3 py-1 rounded-full bg-popGreen text-white font-bold border border-popDarkBlue/30' : 'px-3 py-1 rounded-full text-popDarkBlue font-bold border border-popDarkBlue/30';
             if (normalBtn) normalBtn.className = rate === 1.0 ? 'px-3 py-1 rounded-full bg-popGreen text-white font-bold border border-popDarkBlue/30' : 'px-3 py-1 rounded-full text-popDarkBlue font-bold border border-popDarkBlue/30';
+            saveAppSettings();
         }
 
         function updateSoundSettingsUI() {
@@ -2119,13 +2291,78 @@ Check your Browserslist config to be sure that your targets are set up correctly
             if (el) {
                 el.innerHTML = `${totalPoints.toLocaleString()} <span class="text-base md:text-xl text-popDarkBlue font-bold">pt</span>`;
             }
+            updateBadgeUI();
+        }
+
+        function loadAppSettings() {
+            try {
+                const parsed = JSON.parse(localStorage.getItem('alphabet_settings') || '{}');
+                return (parsed && typeof parsed === 'object') ? parsed : {};
+            } catch (e) { return {}; }
+        }
+
+        function saveAppSettings() {
+            try {
+                localStorage.setItem('alphabet_settings', JSON.stringify({ speechRate: speechRate, timeMode: timerMode }));
+            } catch (e) {}
+        }
+
+        function updateWeakPracticeUI() {
+            const countEl = document.getElementById('weak-count');
+            if (countEl) countEl.textContent = String(weakItems.length);
+        }
+
+        function startWeakPractice() {
+            if (weakItems.length === 0) {
+                showFeedbackModal(true, '🎉 すごい！', 'いまは れんしゅうする ものは ないよ！');
+                setTimeout(() => hideFeedbackModal(), 2000);
+                return;
+            }
+            setGameMode('4choice');
+            letterCase = 'weak';
+            availableTargets = [];
+            startGame();
+        }
+
+        function updateBadgeUI() {
+            const shelf = document.getElementById('badge-shelf');
+            if (shelf) {
+                shelf.innerHTML = BADGE_TIERS.map(t => {
+                    const earned = totalPoints >= t.points;
+                    return `<div class="flex flex-col items-center w-16 md:w-20 ${earned ? '' : 'opacity-40 grayscale'}">
+                        <span class="text-3xl md:text-4xl">${t.emoji}</span>
+                        <span class="text-[10px] md:text-xs font-bold text-popDarkBlue text-center leading-tight mt-0.5">${t.name}</span>
+                        <span class="text-[10px] font-bold text-gray-500">${earned ? 'ゲット！' : t.points + 'pt'}</span>
+                    </div>`;
+                }).join('');
+            }
+            const nextEl = document.getElementById('badge-next');
+            if (nextEl) {
+                const nextTier = BADGE_TIERS.find(t => totalPoints < t.points);
+                nextEl.innerText = nextTier
+                    ? `つぎの バッジ（${nextTier.emoji} ${nextTier.name}）まで あと ${nextTier.points - totalPoints}pt！`
+                    : '🎉 バッジを ぜんぶ あつめたよ！ すごい！';
+            }
+        }
+
+        function updateBestRecordDisplay() {
+            const el = document.getElementById('best-record-display');
+            if (el) {
+                el.innerText = bestRecords.bestScore > 0
+                    ? `🏆 きみの さいこうきろく ⭐${bestRecords.bestScore}てん 🔥${bestRecords.bestStreak}れんぞく`
+                    : '🏆 きみの さいこうきろくは これからだよ！';
+            }
+            const line = document.getElementById('best-record-line');
+            if (line) line.innerText = `🏆 さいこうきろく ⭐${bestRecords.bestScore}てん 🔥${bestRecords.bestStreak}れんぞく`;
         }
 
         // App Initializer
         window.onload = function() {
-            setTimeMode(180);
+            setTimeMode(timerMode);
+            setSpeechRate(speechRate);
             updateClearStatusUI();
             updateTotalPointsDisplay();
+            updateBestRecordDisplay();
             updateSoundSettingsUI();
             updateVoiceNote();
             if ('speechSynthesis' in window) {
