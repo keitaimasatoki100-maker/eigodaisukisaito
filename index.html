@@ -175,6 +175,38 @@
                 </div>
             </div>
 
+            <!-- How to Play -->
+            <div class="w-full bg-sky-50 border-2 border-popDarkBlue rounded-2xl p-3.5 shadow-sm">
+                <div class="text-xs md:text-sm font-bold text-popDarkBlue mb-1"><i class="fa-solid fa-book-open mr-1 text-popBlue"></i> あそびかた</div>
+                <p class="text-xs md:text-sm font-bold text-gray-700 leading-relaxed">
+                    <ruby>音<rt>おと</rt></ruby>を <ruby>聞<rt>き</rt></ruby>いて、あっている ボタンを <ruby>押<rt>お</rt></ruby>してね。まちがえた ボタンは <ruby>押<rt>お</rt></ruby>せなく なるよ。わからない ときは「ヒント」を <ruby>押<rt>お</rt></ruby>すと <ruby>絵<rt>え</rt></ruby>が <ruby>見<rt>み</rt></ruby>られるよ。
+                </p>
+            </div>
+
+            <!-- Sound Settings -->
+            <div class="w-full">
+                <label class="block text-xs md:text-sm font-bold text-popDarkBlue mb-2"><i class="fa-solid fa-volume-high mr-1 text-popPink"></i> おとの せってい</label>
+                <div class="flex flex-col gap-2">
+                    <div class="flex items-center gap-2">
+                        <span class="text-xs md:text-sm font-bold text-popDarkBlue w-28 shrink-0"><ruby>読<rt>よ</rt></ruby>み<ruby>上<rt>あ</rt></ruby>げ（こえ）</span>
+                        <div class="grid grid-cols-2 gap-2 bg-sky-100/70 p-1.5 rounded-2xl border-2 border-popDarkBlue flex-grow">
+                            <button id="voice-on-btn" onclick="setVoiceEnabled(true)" class="py-2 rounded-xl font-bold text-xs md:text-sm transition-all">オン</button>
+                            <button id="voice-off-btn" onclick="setVoiceEnabled(false)" class="py-2 rounded-xl font-bold text-xs md:text-sm transition-all">オフ</button>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span class="text-xs md:text-sm font-bold text-popDarkBlue w-28 shrink-0"><ruby>効果音<rt>こうかおん</rt></ruby></span>
+                        <div class="grid grid-cols-2 gap-2 bg-sky-100/70 p-1.5 rounded-2xl border-2 border-popDarkBlue flex-grow">
+                            <button id="se-on-btn" onclick="setSeEnabled(true)" class="py-2 rounded-xl font-bold text-xs md:text-sm transition-all">オン</button>
+                            <button id="se-off-btn" onclick="setSeEnabled(false)" class="py-2 rounded-xl font-bold text-xs md:text-sm transition-all">オフ</button>
+                        </div>
+                    </div>
+                </div>
+                <p id="voice-note" class="hidden mt-2 text-xs md:text-sm font-bold text-amber-600 bg-amber-50 border-2 border-amber-300 rounded-xl px-3 py-2">
+                    ⚠️ この たんまつには <ruby>英語<rt>えいご</rt></ruby>の <ruby>声<rt>こえ</rt></ruby>が ないみたい。<ruby>音<rt>おと</rt></ruby>が <ruby>少<rt>すこ</rt></ruby>し <ruby>変<rt>へん</rt></ruby>に <ruby>聞<rt>き</rt></ruby>こえるかも しれないよ。
+                </p>
+            </div>
+
             <!-- Start Button -->
             <button onclick="startGame()" class="w-full mt-2 bg-popGreen hover:bg-emerald-400 text-white font-black border-4 border-popDarkBlue rounded-2xl py-4 text-2xl md:text-3xl card-shadow btn-push flex items-center justify-center gap-3">
                 <i class="fa-solid fa-play"></i> スタート！
@@ -213,6 +245,11 @@
                         </div>
                     </div>
                 </div>
+
+                <!-- Hint Button -->
+                <button id="hint-btn" onclick="showHint()" class="mb-6 px-5 py-2.5 rounded-2xl bg-white hover:bg-yellow-50 border-3 border-popDarkBlue font-bold text-sm md:text-base text-popDarkBlue card-shadow btn-push flex items-center gap-2">
+                    💡 ヒントを <ruby>見<rt>み</rt></ruby>る
+                </button>
 
                 <!-- Choice Options Grid (4-choice mode) -->
                 <div id="choices-grid" class="grid grid-cols-2 md:grid-cols-4 gap-4 md:gap-6 w-full max-w-2xl">
@@ -728,6 +765,13 @@
         let speechRate = 1.0;
         let isProcessingChoice = false;
 
+        // Sound Settings (persisted)
+        let voiceEnabled = localStorage.getItem('alphabet_voice_enabled') !== 'false';
+        let seEnabled = localStorage.getItem('alphabet_se_enabled') !== 'false';
+
+        // Choice buttons of the current question (for disabling wrong choices)
+        let currentChoiceButtons = [];
+
         // Timer States
         let timerMode = 180; // 180, 300, 'unlimited'
         let timerInterval = null;
@@ -783,6 +827,7 @@
         }
 
         function playCorrectSound() {
+            if (!seEnabled) return;
             try {
                 const ctx = getAudioContext();
                 if (!ctx) return;
@@ -806,6 +851,7 @@
         }
 
         function playIncorrectSound() {
+            if (!seEnabled) return;
             try {
                 const ctx = getAudioContext();
                 if (!ctx) return;
@@ -827,7 +873,37 @@
             }
         }
 
+        function pickEnglishVoice() {
+            if (!('speechSynthesis' in window)) return null;
+            const voices = window.speechSynthesis.getVoices() || [];
+            const enVoices = voices.filter(v => (v.lang || '').toLowerCase().replace('_', '-').startsWith('en'));
+            if (enVoices.length === 0) return null;
+            return enVoices.find(v => (v.lang || '').toLowerCase().replace('_', '-').startsWith('en-us'))
+                || enVoices.find(v => (v.lang || '').toLowerCase().replace('_', '-').startsWith('en-gb'))
+                || enVoices[0];
+        }
+
+        function updateVoiceNote() {
+            const note = document.getElementById('voice-note');
+            if (!note) return;
+            if (!('speechSynthesis' in window)) {
+                note.classList.remove('hidden');
+                return;
+            }
+            const voices = window.speechSynthesis.getVoices() || [];
+            // Only warn when the voice list is loaded and has no English voice
+            if (voices.length > 0 && !pickEnglishVoice()) {
+                note.classList.remove('hidden');
+            } else {
+                note.classList.add('hidden');
+            }
+        }
+
         function speakText(text, lang = 'en-US', onEndCallback = null) {
+            if (!voiceEnabled) {
+                if (onEndCallback) onEndCallback();
+                return;
+            }
             if (!('speechSynthesis' in window)) {
                 if (onEndCallback) onEndCallback();
                 return;
@@ -844,10 +920,10 @@
             utterance.rate = speechRate;
             utterance.pitch = 1.0;
 
-            const voices = window.speechSynthesis.getVoices();
-            const enVoice = voices.find(v => v.lang.startsWith('en') || v.lang.includes('US') || v.lang.includes('GB'));
+            const enVoice = pickEnglishVoice();
             if (enVoice) {
                 utterance.voice = enVoice;
+                utterance.lang = enVoice.lang;
             }
 
             let isCalled = false;
@@ -1050,6 +1126,59 @@
             localStorage.setItem(`alphabet_${mode}_correct`, JSON.stringify(arr));
         }
 
+        const CATEGORY_MODES = ['color', 'animal', 'number', 'day', 'month', 'daily', 'vegfruit', 'dish', 'sports', 'building', 'verb', 'adjective', 'country', 'vehicle', 'stationery', 'subject'];
+
+        function isCurrentCategoryMode() {
+            return CATEGORY_MODES.includes(letterCase);
+        }
+
+        function showHint() {
+            if (!currentTarget || isGameOver) return;
+            const hintEmoji = document.getElementById('hint-emoji');
+            const hintWord = document.getElementById('hint-word');
+            const hintText = document.getElementById('hint-text');
+            const hintBubble = document.getElementById('hint-bubble');
+            if (!hintBubble) return;
+
+            if (hintEmoji) hintEmoji.innerText = currentTarget.emoji || '💡';
+            if (isCurrentCategoryMode()) {
+                if (hintWord) hintWord.innerHTML = currentTarget.ja || (currentTarget.name || '');
+                if (hintText) hintText.innerText = 'ヒントだよ！ えいごの おとを おもいだしてね';
+            } else {
+                let jaWord = '';
+                const m = (currentTarget.translation || '').match(/（([^）]+)）/);
+                if (m) jaWord = m[1];
+                if (hintWord) hintWord.innerText = jaWord;
+                if (hintText) hintText.innerText = 'ヒントだよ！ この えの えいごを おもいだしてね';
+            }
+            hintBubble.classList.remove('hidden');
+        }
+
+        function revealCorrectAnswer() {
+            const entry = currentChoiceButtons.find(c => c.item.letter === currentTarget.letter);
+            if (entry && entry.btn) {
+                entry.btn.classList.remove('opacity-40', 'grayscale');
+                entry.btn.classList.add('ring-4', 'ring-yellow-400', 'scale-110', 'animate-pulse');
+            }
+
+            const isCategoryMode = isCurrentCategoryMode();
+            const answerLabel = isCategoryMode ? (currentTarget.name || currentTarget.letter) : `${currentTarget.letter} is for ${currentTarget.word}`;
+            const speechMsg = isCategoryMode ? `${currentTarget.name}!` : answerLabel;
+
+            showFeedbackModal(false, 'こたえは これだよ！', isCategoryMode ? `${currentTarget.name || currentTarget.letter} ${currentTarget.emoji || ''}` : `${currentTarget.word} ${currentTarget.emoji || ''}`);
+
+            setTimeout(() => {
+                speakText(speechMsg, 'en-US', () => {
+                    setTimeout(() => {
+                        hideFeedbackModal();
+                        if (!isGameOver) {
+                            nextQuestion();
+                        }
+                    }, 600);
+                });
+            }, 400);
+        }
+
         function handleChoiceSelect(selectedItem, buttonEl) {
             if (isProcessingChoice || isGameOver) return;
             isProcessingChoice = true;
@@ -1090,8 +1219,7 @@
                 const hintText = document.getElementById('hint-text');
                 const hintBubble = document.getElementById('hint-bubble');
 
-                const categoryModes = ['color', 'animal', 'number', 'day', 'month', 'daily', 'vegfruit', 'dish', 'sports', 'building', 'verb', 'adjective', 'country', 'vehicle', 'stationery', 'subject'];
-                const isCategoryMode = categoryModes.includes(letterCase);
+                const isCategoryMode = isCurrentCategoryMode();
                 const speechMsg = isCategoryMode ? `${currentTarget.name}!` : `${currentTarget.letter} is for ${currentTarget.word}`;
 
                 if (hintEmoji) hintEmoji.innerText = currentTarget.emoji;
@@ -1118,7 +1246,7 @@
                 }, 400);
 
             } else {
-                // Incorrect Answer
+                // Incorrect Answer: this choice cannot be picked again for this question
                 streak = 0;
                 updateScoreDisplay();
                 playIncorrectSound();
@@ -1126,13 +1254,22 @@
                 if (buttonEl) {
                     buttonEl.classList.add('animate-shake');
                     setTimeout(() => buttonEl.classList.remove('animate-shake'), 400);
+                    buttonEl.disabled = true;
+                    buttonEl.classList.add('opacity-40', 'grayscale', 'cursor-not-allowed');
+                    buttonEl.classList.remove('hover:scale-105', 'active:scale-95', 'hover:bg-yellow-100');
                 }
 
-                showFeedbackModal(false, 'ざんねん！', 'もういちど きいてみよう！');
-                setTimeout(() => {
-                    hideFeedbackModal();
-                    isProcessingChoice = false;
-                }, 1000);
+                const remaining = currentChoiceButtons.filter(c => c.btn && !c.btn.disabled);
+                if (remaining.length <= 1) {
+                    // All wrong choices are gone: teach the correct answer, then move on
+                    revealCorrectAnswer();
+                } else {
+                    showFeedbackModal(false, 'ざんねん！', 'もういちど きいてみよう！');
+                    setTimeout(() => {
+                        hideFeedbackModal();
+                        isProcessingChoice = false;
+                    }, 1000);
+                }
             }
         }
 
@@ -1140,6 +1277,7 @@
             const grid = document.getElementById('choices-grid');
             if (!grid) return;
             grid.innerHTML = '';
+            currentChoiceButtons = [];
 
             const dataset = getCurrentDataset();
             const distractors = dataset.filter(item => item.letter !== currentTarget.letter);
@@ -1178,6 +1316,7 @@
                 }
 
                 btn.onclick = () => handleChoiceSelect(item, btn);
+                currentChoiceButtons.push({ item, btn });
                 grid.appendChild(btn);
             });
         }
@@ -1186,6 +1325,7 @@
             const grid = document.getElementById('all-grid');
             if (!grid) return;
             grid.innerHTML = '';
+            currentChoiceButtons = [];
 
             const dataset = getCurrentDataset();
 
@@ -1211,6 +1351,7 @@
                 }
 
                 btn.onclick = () => handleChoiceSelect(item, btn);
+                currentChoiceButtons.push({ item, btn });
                 grid.appendChild(btn);
             });
         }
@@ -1497,6 +1638,33 @@
             if (normalBtn) normalBtn.className = rate === 1.0 ? 'px-3 py-1 rounded-full bg-popGreen text-white font-bold border border-popDarkBlue/30' : 'px-3 py-1 rounded-full text-popDarkBlue font-bold border border-popDarkBlue/30';
         }
 
+        function updateSoundSettingsUI() {
+            const onCls = 'py-2 rounded-xl font-bold text-xs md:text-sm transition-all bg-popGreen text-white border-2 border-popDarkBlue shadow-sm';
+            const offCls = 'py-2 rounded-xl font-bold text-xs md:text-sm transition-all bg-popPink text-white border-2 border-popDarkBlue shadow-sm';
+            const idleCls = 'py-2 rounded-xl font-bold text-xs md:text-sm transition-all text-popDarkBlue hover:bg-white/80';
+            const vOn = document.getElementById('voice-on-btn');
+            const vOff = document.getElementById('voice-off-btn');
+            const sOn = document.getElementById('se-on-btn');
+            const sOff = document.getElementById('se-off-btn');
+            if (vOn) vOn.className = voiceEnabled ? onCls : idleCls;
+            if (vOff) vOff.className = !voiceEnabled ? offCls : idleCls;
+            if (sOn) sOn.className = seEnabled ? onCls : idleCls;
+            if (sOff) sOff.className = !seEnabled ? offCls : idleCls;
+        }
+
+        function setVoiceEnabled(on) {
+            voiceEnabled = !!on;
+            localStorage.setItem('alphabet_voice_enabled', voiceEnabled ? 'true' : 'false');
+            if (!voiceEnabled) window.speechSynthesis?.cancel();
+            updateSoundSettingsUI();
+        }
+
+        function setSeEnabled(on) {
+            seEnabled = !!on;
+            localStorage.setItem('alphabet_se_enabled', seEnabled ? 'true' : 'false');
+            updateSoundSettingsUI();
+        }
+
         let cardSpeechTimeout = null;
         let currentCardCategoryFilter = 'all';
 
@@ -1761,6 +1929,11 @@
             setTimeMode(180);
             updateClearStatusUI();
             updateTotalPointsDisplay();
+            updateSoundSettingsUI();
+            updateVoiceNote();
+            if ('speechSynthesis' in window) {
+                window.speechSynthesis.onvoiceschanged = updateVoiceNote;
+            }
 
             window.addEventListener('resize', () => {
                 const canvas = document.getElementById('confetti-canvas');
